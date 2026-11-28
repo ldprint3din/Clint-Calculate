@@ -167,6 +167,7 @@ h1{letter-spacing:-.5px}h2{letter-spacing:-.3px}.lead{font-size:16.5px}
       <div class="f"><label>Infill <b id="iv">20%</b></label><input type="range" id="inf" min="5" max="100" step="5" value="20"></div>
       <div class="f"><label>Print quality</label>
         <select id="q"><option value="draft">Draft, 0.3 mm (fastest)</option><option value="standard" selected>Standard, 0.2 mm</option><option value="fine">Fine, 0.12 mm (smoothest)</option></select></div>
+      <div class="f"><label>Nozzle diameter</label><select id="nz"></select><div id="nzn" class="note" style="margin-top:6px"></div></div>
       <div class="f" style="margin-bottom:0"><label>Quantity</label><input type="number" id="qty" min="1" max="500" value="1"></div>
       <div id="qn" class="note"></div>
       <div class="f"><label>Delivery speed</label><select id="rush"></select></div>
@@ -258,10 +259,11 @@ const C={
   mat:{PLA:{n:"PLA",s:"Everyday",d:1.24,c:1200,f:18},PETG:{n:"PETG",s:"Tougher",d:1.27,c:1500,f:15},TPU:{n:"TPU",s:"Flexible",d:1.21,c:2200,f:8}}, // d=density g/cm³, c=₹ per kg, f=print speed g/hr
   q:{draft:1.3,standard:1,fine:.55},
   r:{elec:8,wear:10,lab:40,setup:30,margin:45,range:10,wall:1.2,min:60,supDensity:.15}, // ₹/hr, ₹ flat, % margin, % range, mm wall, ₹ minimum
+  nozzle:{"0.4":{label:"0.4 mm (standard)",time:1},"0.2":{label:"0.2 mm (finer detail, about 30% longer)",time:1.3}},
   rush:{std:{label:"Standard",mult:1},pri:{label:"Priority (+25%)",mult:1.25},exp:{label:"Express (+50%)",mult:1.5}},
   tiers:[{min:5,pct:5},{min:10,pct:10},{min:25,pct:15}], // quantity discounts on per-part cost
   wa:"918682902815", // WhatsApp number with country code, digits only
-  lead:"https://script.google.com/macros/s/AKfycbxH101oeUA_eei1Uzc4biHupS8kZjnao6TgUdo4MVOtV4gVFyAc0xM6_76QO29xK4MR/exec" // paste your Google Apps Script web app URL here to save every enquiry to a Google Sheet
+  lead:"" // paste your Google Apps Script web app URL here to save every enquiry to a Google Sheet
 };
 const $=i=>document.getElementById(i);
 let mat="PLA",vol=0,area=0,dims=null,fname="",last=null,unlocked=false,cust=null,ref="",sup=0,quoted=false;
@@ -273,6 +275,7 @@ Object.entries(C.mat).forEach(([k,m])=>{
 });
 $("wa").href="https://wa.me/"+C.wa+"?text="+encodeURIComponent("Hi LD PRINT 3D, I’d like to know more about 3D printing.");
 $("wafab").href=$("wa").href;Object.entries(C.rush).forEach(([k,v])=>$("rush").add(new Option(v.label,k)));
+Object.entries(C.nozzle).forEach(([k,v])=>$("nz").add(new Option(v.label,k)));
 $("wa").target="_blank";$("wa").rel="noopener";
 
 /* ---- STL reader (binary + ASCII), no libraries ---- */
@@ -327,7 +330,7 @@ $("file").onchange=e=>load(e.target.files[0]);
 ["dragenter","dragover"].forEach(t=>$("drop").addEventListener(t,e=>{e.preventDefault();$("drop").classList.add("on")}));
 ["dragleave","drop"].forEach(t=>$("drop").addEventListener(t,e=>{e.preventDefault();$("drop").classList.remove("on")}));
 $("drop").addEventListener("drop",e=>load(e.dataTransfer.files[0]));
-["inf","q","qty","w","rush","sup"].forEach(i=>$(i).addEventListener("input",calc));
+["inf","q","qty","w","rush","sup","nz"].forEach(i=>$(i).addEventListener("input",calc));
 
 /* ---- Price engine ---- */
 function setProg(){const c=$("prog").children;[!!last,unlocked,quoted].forEach((v,i)=>c[i].classList.toggle("on",v))}
@@ -336,6 +339,7 @@ function core(){
   const m=C.mat[mat],r=C.r,inf=+$("inf").value/100;
   const qty=Math.min(500,Math.max(1,Math.floor(+$("qty").value)||1));
   $("iv").textContent=$("inf").value+"%";
+  $("nzn").textContent=$("nz").value==="0.2"?"The 0.2 mm nozzle captures finer detail but prints about 30% slower."+($("q").value==="draft"?" Draft quality isn’t suited to this nozzle; we’ll confirm settings in your final quote.":""):"";
   const tier=[...C.tiers].reverse().find(t=>qty>=t.min),disc=tier?tier.pct:0;
   const bulk=`<a href="https://wa.me/${C.wa}?text=${encodeURIComponent("Hi LD PRINT 3D, I’d like a bulk quote for "+(fname||"my part")+".")}" target="_blank" rel="noopener">Chat with us on WhatsApp</a>`;
   $("qn").innerHTML=(disc?`Quantity discount applied: ${disc}% off the per-part cost. `:`Order ${C.tiers[0].min}+ for a quantity discount. `)+`Need more? Bulk orders cost much less per part. ${bulk} for details.`;
@@ -348,11 +352,11 @@ function core(){
   }else w=Math.min(20000,+$("w").value||0);
   const res=$("res");
   if(!w){res.classList.add("empty");$("price").textContent="Add a file or weight to see a price";$("det").textContent="";$("bk").style.display="none";$("quote").disabled=true;last=null;return}
-  const hrs=Math.max(w/(m.f*C.q[$("q").value]),.1)+.2,rush=C.rush[$("rush").value];
+  const nz=C.nozzle[$("nz").value],hrs=Math.max(w/(m.f*C.q[$("q").value])*nz.time,.1)+.2,rush=C.rush[$("rush").value];
   const k=(1-disc/100)*qty,mat$=w/1000*m.c*k,mach$=hrs*(r.elec+r.wear)*k,lab$=hrs*r.lab*k,sum=mat$+mach$+lab$+r.setup;
   const p=Math.max(sum*(1+r.margin/100)*rush.mult,r.min),f=p/sum;
   const lo=Math.round(p*(1-r.range/100)/5)*5,hi=Math.round(p*(1+r.range/100)/5)*5;
-  last={w,lo,hi,qty,sw,hrs:hrs*qty,rush:rush.label,q:$("q").selectedOptions[0].text};
+  last={w,lo,hi,qty,sw,nz:nz.label,hrs:hrs*qty,rush:rush.label,q:$("q").selectedOptions[0].text};
   $("det").innerHTML=`<b>${w.toFixed(1)} g</b> per part${sw?` (incl. ~${sw.toFixed(1)} g supports)`:""} · about <b>${(hrs*qty).toFixed(1)} hr</b> total print time`;
   if(!unlocked){res.classList.add("empty");$("price").textContent="Enter your name and phone below to see the price";$("bk").style.display="none";$("quote").disabled=true;return}
   res.classList.remove("empty");
@@ -364,7 +368,7 @@ function core(){
 }
 function sendLead(type){
   if(!C.lead||!cust||!last)return;
-  const body={ref,type,rush:last.rush,time:new Date().toISOString(),name:cust.name,phone:cust.phone,file:fname,
+  const body={ref,type,rush:last.rush,nozzle:last.nz,time:new Date().toISOString(),name:cust.name,phone:cust.phone,file:fname,
     size:dims?dims.map(x=>x.toFixed(1)).join(" x "):"",weight_g:+last.w.toFixed(1),material:mat,infill:$("inf").value,
     quality:last.q,qty:last.qty,price_low:last.lo,price_high:last.hi};
   fetch(C.lead,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain"},body:JSON.stringify(body)}).catch(()=>{});
@@ -385,7 +389,7 @@ $("unlock").onclick=()=>{err("");
 $("quote").onclick=()=>{
   if(!last||!cust)return;
   sendLead("quote");quoted=true;setProg();
-  const msg=`Hi LD PRINT 3D, I’d like a final quote.\nRef: ${ref}\nName: ${cust.name}\nPhone: ${cust.phone}\n${fname?"File: "+fname+"\nSize: "+dims.map(x=>x.toFixed(1)).join(" x ")+" mm\n":""}Weight: ${last.w.toFixed(1)} g\nMaterial: ${mat}, Infill: ${$("inf").value}%, Quality: ${last.q}\nQuantity: ${last.qty}\nDelivery: ${last.rush}\nRough estimate shown: ₹${last.lo}–₹${last.hi}`;
+  const msg=`Hi LD PRINT 3D, I’d like a final quote.\nRef: ${ref}\nName: ${cust.name}\nPhone: ${cust.phone}\n${fname?"File: "+fname+"\nSize: "+dims.map(x=>x.toFixed(1)).join(" x ")+" mm\n":""}Weight: ${last.w.toFixed(1)} g\nMaterial: ${mat}, Infill: ${$("inf").value}%, Quality: ${last.q}, Nozzle: ${last.nz}\nQuantity: ${last.qty}\nDelivery: ${last.rush}\nRough estimate shown: ₹${last.lo}–₹${last.hi}`;
   const url="https://wa.me/"+C.wa+"?text="+encodeURIComponent(msg);
   if(!window.open(url,"_blank"))location.href=url;
 };
@@ -395,7 +399,7 @@ const GOOGLE="https://maps.app.goo.gl/1y89FJDfGBGrZmcL7";
 const REVIEWS=[];
 // Add photo file names from an "images" folder, e.g. "images/print1.jpg"
 // Images: after you upload to GitHub, set base to the folder link (ending in /) and list the file names.
-const IMG={base:"https://raw.githubusercontent.com/ldprint3din/Clint-Calculate/main/images/",logo:"logo.jpeg",cover:"WhatsApp Image 2026-10-27 at 11.22.06 AM (10).jpeg",photos:["Image-1.jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (2).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (3).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (4).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (5).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (6).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (7).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (8).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (9).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM.jpeg"]};
+const IMG={base:"https://raw.githubusercontent.com/ldprint3din/Clint-Calculate/main/images/",logo:"logo.jpeg",cover:"WhatsApp Image 2026-10-27 at 11.22.06 AM (10).jpeg",photos:["WhatsApp Image 2026-10-27 at 11.22.06 AM (2).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (3).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (4).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (5).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (6).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (7).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (8).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM (9).jpeg", "WhatsApp Image 2026-10-27 at 11.22.06 AM.jpeg"]};
 const PHOTOS=IMG.photos.map(x=>encodeURI(IMG.base+x));
 if(IMG.logo){$("logoImg").src=encodeURI(IMG.base+IMG.logo);$("logoImg").style.display="inline-block";$("fav").href=encodeURI(IMG.base+IMG.logo)}
 if(IMG.cover)$("top").style.background=`linear-gradient(135deg,rgba(43,54,112,.88),rgba(56,71,133,.82),rgba(130,109,195,.78)),url("${encodeURI(IMG.base+IMG.cover)}") center/cover`;
